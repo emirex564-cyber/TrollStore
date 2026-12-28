@@ -20,7 +20,7 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(reloadSpecifiers) name:UIApplicationWillEnterForegroundNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(reloadSpecifiers) name:@"TrollStoreReloadSettingsNotification" object:nil];
 
-#ifndef TROLLSTORE_LITE
+#if !defined(TROLLSTORE_LITE) && !defined(TROLLMINUS)
 	fetchLatestTrollStoreVersion(^(NSString* latestVersion)
 	{
 		NSString* currentVersion = [self getTrollStoreVersion];
@@ -336,6 +336,17 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 		}
 #endif
 
+#ifdef TROLLMINUS
+		PSSpecifier* trollminusGroupSpecifier = [PSSpecifier emptyGroupSpecifier];
+		trollminusGroupSpecifier.name = @"Trollminus";
+		[trollminusGroupSpecifier setProperty:[NSString stringWithFormat:@"Rootless install mode: every IPA lands flat in %@ as <Name>.app with a %@ marker next to it, registered through the jailbreak icon cache (lsd rootless hooks). No CoreTrust bypass is needed, the jailbreak trustcache carries the cdhashes, and apps are deletable from the list like normal apps.", TROLLMINUS_APPS_DIR, TROLLMINUS_MARKER_EXT] forKey:@"footerText"];
+		[_specifiers addObject:trollminusGroupSpecifier];
+
+		PSSpecifier* trollminusPathSpecifier = [PSSpecifier preferenceSpecifierNamed:@"" target:nil set:nil get:nil detail:nil cell:PSStaticTextCell edit:nil];
+		trollminusPathSpecifier.name = [NSString stringWithFormat:@"Install Folder  %@", TROLLMINUS_APPS_DIR];
+		[_specifiers addObject:trollminusPathSpecifier];
+#endif
+
 		PSSpecifier* installationSettingsGroupSpecifier = [PSSpecifier emptyGroupSpecifier];
 		installationSettingsGroupSpecifier.name = @"Security";
 		[installationSettingsGroupSpecifier setProperty:@"The URL Scheme, when enabled, will allow apps and websites to trigger TrollStore installations through the apple-magnifier://install?url=<IPA_URL> URL scheme and enable JIT through the apple-magnifier://enable-jit?bundle-id=<BUNDLE_ID> URL scheme." forKey:@"footerText"];
@@ -370,7 +381,7 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 		[_specifiers addObject:installAlertConfigurationSpecifier];
 
 		PSSpecifier* otherGroupSpecifier = [PSSpecifier emptyGroupSpecifier];
-		[otherGroupSpecifier setProperty:[NSString stringWithFormat:@"%@ %@\n\n© 2022-2026 Lars Fröder (opa334)\n\nTrollStore is NOT for piracy!\n\nCredits:\nGoogle TAG, @alfiecg_dev: CoreTrust bug\n@lunotech11, @SerenaKit, @tylinux, @TheRealClarity, @dhinakg, @khanhduytran0: Various contributions\n@ProcursusTeam: uicache, ldid\n@cstar_ow: uicache\n@saurik: ldid", APP_NAME, [self getTrollStoreVersion]] forKey:@"footerText"];
+		[otherGroupSpecifier setProperty:[NSString stringWithFormat:@"%@ %@ (Trollminus — /var/jb build)\n\n© 2022-2026 Lars Fröder (opa334)\n\nTrollStore is NOT for piracy!\n\nCredits:\nGoogle TAG, @alfiecg_dev: CoreTrust bug\n@lunotech11, @SerenaKit, @tylinux, @TheRealClarity, @dhinakg, @khanhduytran0: Various contributions\n@ProcursusTeam: uicache, ldid\n@cstar_ow: uicache\n@saurik: ldid", APP_NAME, [self getTrollStoreVersion]] forKey:@"footerText"];
 		[_specifiers addObject:otherGroupSpecifier];
 
 		PSSpecifier* advancedLinkSpecifier = [PSSpecifier preferenceSpecifierNamed:@"Advanced"

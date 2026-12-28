@@ -42,6 +42,12 @@ extern NSString* trollStoreAppPath(void);
 
 extern BOOL isRemovableSystemApp(NSString* appId);
 
+#ifdef TROLLMINUS
+#define TROLLMINUS_APPS_DIR @"/var/jb/Applications"
+#define TROLLMINUS_MARKER_EXT @".trollminus"
+extern NSString* trollminusInstalledAppPathForAppId(NSString* appId);
+#endif
+
 #import <UIKit/UIAlertController.h>
 
 @interface UIAlertController (Private)

@@ -865,8 +865,146 @@ void applyPatchesToInfoDictionary(NSString* appPath)
 // 180: tried to sign app where the main binary is encrypted
 // 184: tried to sign app where an additional binary is encrypted
 
+
+#ifdef TROLLMINUS
+void chownRecursive(NSString* rootPath, uid_t uid, gid_t gid)
+{
+	NSURL* fileURL;
+	NSDirectoryEnumerator *enumerator = [[NSFileManager defaultManager] enumeratorAtURL:[NSURL fileURLWithPath:rootPath] includingPropertiesForKeys:nil options:0 errorHandler:nil];
+	chown(rootPath.fileSystemRepresentation, uid, gid);
+	while(fileURL = [enumerator nextObject])
+	{
+		chown(fileURL.path.fileSystemRepresentation, uid, gid);
+	}
+}
+
+// Trollminus install: flat bundle in /var/jb/Applications, marker beside it, registered through the
+// jailbreak icon cache (lsd rootless hooks), no installd / MCM container games.
+// Returns the same status codes as the regular installApp.
+int installAppTrollminus(NSString* appPackagePath, BOOL sign, BOOL force, BOOL isTSUpdate, BOOL skipUICache)
+{
+	NSLog(@"[trollminus installApp force = %d]", force);
+
+	NSString* appPayloadPath = [appPackagePath stringByAppendingPathComponent:@"Payload"];
+	NSString* appBundleToInstallPath = findAppPathInBundlePath(appPayloadPath);
+	if(!appBundleToInstallPath) return 167;
+
+	NSString* appId = appIdForAppPath(appBundleToInstallPath);
+	if(!appId) return 176;
+
+	if(([appId.lowercaseString isEqualToString:@"com.opa334.trollstore"] && !isTSUpdate) || [immutableAppBundleIdentifiers() containsObject:appId.lowercaseString])
+	{
+		return 179;
+	}
+
+	if(!infoDictionaryForAppPath(appBundleToInstallPath)) return 172;
+
+	if(!isTSUpdate)
+	{
+		applyPatchesToInfoDictionary(appBundleToInstallPath);
+	}
+
+	BOOL requiresDevMode = NO;
+	BOOL hasAdditionalEncryptedBinaries = NO;
+
+	if(sign)
+	{
+		int signRet = signApp(appBundleToInstallPath);
+		if(signRet != 0)
+		{
+			if(signRet == 182) requiresDevMode = YES;
+			else if(signRet == 184) hasAdditionalEncryptedBinaries = YES;
+			else return signRet;
+		}
+	}
+
+	NSString* appsDir = TROLLMINUS_APPS_DIR;
+	if(![[NSFileManager defaultManager] fileExistsAtPath:appsDir])
+	{
+		if(![[NSFileManager defaultManager] createDirectoryAtPath:appsDir withIntermediateDirectories:YES attributes:nil error:nil]) return 170;
+		chown(appsDir.fileSystemRepresentation, 501, 501);
+		chmod(appsDir.fileSystemRepresentation, 0755);
+	}
+
+	NSString* existingAppPath = trollminusInstalledAppPathForAppId(appId);
+	NSString* newAppBundlePath = [appsDir stringByAppendingPathComponent:appBundleToInstallPath.lastPathComponent];
+
+	if(existingAppPath)
+	{
+		// Only replace apps that belong to us (have a marker), unless forced
+		if(![[NSFileManager defaultManager] fileExistsAtPath:[existingAppPath stringByAppendingString:TROLLMINUS_MARKER_EXT]] && !force)
+		{
+			NSLog(@"[trollminus] already installed and not a Trollminus app: %@", existingAppPath);
+			return 171;
+		}
+		if(!isTSUpdate)
+		{
+			BKSTerminateApplicationForReasonAndReportWithDescription(appId, 5, false, @"Trollminus - App updated");
+		}
+		// Drop the old registration first so the re-register does not hit immutableAppBundleIdentifiers
+		registerPath(existingAppPath, YES, YES);
+		if(![existingAppPath isEqualToString:newAppBundlePath])
+		{
+			[[NSFileManager defaultManager] removeItemAtPath:existingAppPath error:nil];
+			[[NSFileManager defaultManager] removeItemAtPath:[existingAppPath stringByAppendingString:TROLLMINUS_MARKER_EXT] error:nil];
+		}
+	}
+	else if([[NSFileManager defaultManager] fileExistsAtPath:newAppBundlePath] && !force)
+	{
+		return 171;
+	}
+
+	[[NSFileManager defaultManager] removeItemAtPath:newAppBundlePath error:nil];
+
+	NSError* copyError = nil;
+	if(![[NSFileManager defaultManager] copyItemAtPath:appBundleToInstallPath toPath:newAppBundlePath error:&copyError])
+	{
+		NSLog(@"[trollminus] error copying app bundle: %@", copyError);
+		return 178;
+	}
+
+	fixPermissionsOfAppBundle(newAppBundlePath);
+	chownRecursive(newAppBundlePath, 501, 501);
+
+	NSString* markerPath = [newAppBundlePath stringByAppendingString:TROLLMINUS_MARKER_EXT];
+	if(![[TS_ACTIVE_MARKER dataUsingEncoding:NSUTF8StringEncoding] writeToFile:markerPath atomically:YES]) return 177;
+	chown(markerPath.fileSystemRepresentation, 501, 501);
+	chmod(markerPath.fileSystemRepresentation, 0644);
+
+	if(!skipUICache)
+	{
+		if(!registerPath(newAppBundlePath, NO, YES))
+		{
+			[[NSFileManager defaultManager] removeItemAtPath:newAppBundlePath error:nil];
+			[[NSFileManager defaultManager] removeItemAtPath:markerPath error:nil];
+			return 181;
+		}
+	}
+
+	if(requiresDevMode)
+	{
+		BOOL alreadyEnabled = NO;
+		if(armDeveloperMode(&alreadyEnabled))
+		{
+			if(!alreadyEnabled) return 182;
+		}
+		else
+		{
+			return 183;
+		}
+	}
+
+	if(hasAdditionalEncryptedBinaries) return 184;
+
+	return 0;
+}
+#endif
+
 int installApp(NSString* appPackagePath, BOOL sign, BOOL force, BOOL isTSUpdate, BOOL useInstalldMethod, BOOL skipUICache)
 {
+#ifdef TROLLMINUS
+	return installAppTrollminus(appPackagePath, sign, force, isTSUpdate, skipUICache);
+#endif
 	NSLog(@"[installApp force = %d]", force);
 
 	NSString* appPayloadPath = [appPackagePath stringByAppendingPathComponent:@"Payload"];
@@ -1143,8 +1281,22 @@ int uninstallApp(NSString* appPath, NSString* appId, BOOL useCustomMethod)
 
 		if(!systemMethodSuccessful)
 		{
+#ifdef TROLLMINUS
+			if([appPath hasPrefix:TROLLMINUS_APPS_DIR])
+			{
+				deleteSuc = [[NSFileManager defaultManager] removeItemAtPath:appPath error:nil];
+				[[NSFileManager defaultManager] removeItemAtPath:[appPath stringByAppendingString:TROLLMINUS_MARKER_EXT] error:nil];
+				registerPath(appPath, YES, YES);
+			}
+			else
+			{
+				deleteSuc = [[NSFileManager defaultManager] removeItemAtPath:[appPath stringByDeletingLastPathComponent] error:nil];
+				registerPath(appPath, YES, YES);
+			}
+#else
 			deleteSuc = [[NSFileManager defaultManager] removeItemAtPath:[appPath stringByDeletingLastPathComponent] error:nil];
 			registerPath(appPath, YES, YES);
+#endif
 		}
 		else
 		{
@@ -1169,10 +1321,17 @@ int uninstallAppByPath(NSString* appPath, BOOL useCustomMethod)
 
 	NSString* standardizedAppPath = appPath.stringByStandardizingPath;
 
+#ifdef TROLLMINUS
+	if(![standardizedAppPath hasPrefix:TROLLMINUS_APPS_DIR] && ![standardizedAppPath hasPrefix:@"/var/containers/Bundle/Application/"] && standardizedAppPath.pathComponents.count == 5)
+	{
+		return 1;
+	}
+#else
 	if(![standardizedAppPath hasPrefix:@"/var/containers/Bundle/Application/"] && standardizedAppPath.pathComponents.count == 5)
 	{
 		return 1;
 	}
+#endif
 
 	NSString* appId = appIdForAppPath(standardizedAppPath);
 	return uninstallApp(appPath, appId, useCustomMethod);

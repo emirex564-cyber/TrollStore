@@ -36,7 +36,14 @@ NSString *getExecutablePath(void)
 	return [NSString stringWithUTF8String:selfPath];
 }
 
-#ifdef TROLLSTORE_LITE
+#if defined(TROLLMINUS)
+
+BOOL shouldRegisterAsUserByDefault(void)
+{
+	return NO;
+}
+
+#elif defined(TROLLSTORE_LITE)
 
 BOOL shouldRegisterAsUserByDefault(void)
 {
@@ -139,6 +146,33 @@ int spawnRoot(NSString* path, NSArray* args, NSString** stdOut, NSString** stdEr
 	pid_t task_pid;
 	int status = -200;
 	int spawnError = posix_spawn(&task_pid, [path UTF8String], &action, &attr, (char* const*)argsC, NULL);
+#ifdef TROLLMINUS
+	if(spawnError != 0)
+	{
+		// iOS 27 rootless (Dopamine): persona-99 spawn can fail with EPERM.
+		// jbctl is setuid-root and steals launchd's ucred before execve(), so it is the reliable fallback.
+		NSString* jbctlPath = JBROOT_PATH("/basebin/jbctl");
+		if([[NSFileManager defaultManager] fileExistsAtPath:jbctlPath] && ![path isEqualToString:jbctlPath])
+		{
+			NSMutableArray* jbArgsM = [NSMutableArray arrayWithObjects:jbctlPath, @"internal", @"exec_root", path, nil];
+			[jbArgsM addObjectsFromArray:args ?: @[]];
+			NSUInteger jbArgCount = jbArgsM.count;
+			char** jbArgsC = (char**)malloc((jbArgCount + 1) * sizeof(char*));
+			for(NSUInteger i = 0; i < jbArgCount; i++)
+			{
+				jbArgsC[i] = strdup([jbArgsM[i] UTF8String]);
+			}
+			jbArgsC[jbArgCount] = NULL;
+			spawnError = posix_spawn(&task_pid, jbctlPath.fileSystemRepresentation, &action, NULL, jbArgsC, NULL);
+			for(NSUInteger i = 0; i < jbArgCount; i++)
+			{
+				free(jbArgsC[i]);
+			}
+			free(jbArgsC);
+			NSLog(@"[trollminus] persona spawn failed (%@), jbctl exec_root fallback -> %d", path, spawnError);
+		}
+	}
+#endif
 	posix_spawnattr_destroy(&attr);
 	for (NSUInteger i = 0; i < argCount; i++)
 	{
@@ -335,6 +369,78 @@ void fetchLatestLdidVersion(void (^completionHandler)(NSString* latestVersion))
 	github_fetchLatestVersion(@"opa334/ldid", completionHandler);
 }
 
+#ifdef TROLLMINUS
+
+/*
+ * Trollminus install layout:
+ *   /var/jb/Applications/<Name>.app              flat rootless app bundle, no MCM container
+ *   /var/jb/Applications/<Name>.app.trollminus   marker: "_TrollStore" active, "_TrollStoreLite" inactive
+ * Everything in /var/jb/Applications registers through the rootless lsd hooks like any jailbreak app,
+ * so the icon shows up and the app can be uninstalled for real instead of being a fake system app.
+ */
+
+NSArray* trollStoreInstalledAppContainerPathsInternal(NSString *marker)
+{
+	BOOL isDir = NO;
+	if(![[NSFileManager defaultManager] fileExistsAtPath:TROLLMINUS_APPS_DIR isDirectory:&isDir] || !isDir) return nil;
+	return @[TROLLMINUS_APPS_DIR];
+}
+
+NSArray* trollStoreInstalledAppBundlePathsInternal(NSString *marker)
+{
+	NSMutableArray* appPaths = [NSMutableArray new];
+	NSArray* items = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:TROLLMINUS_APPS_DIR error:nil];
+	for(NSString* item in items)
+	{
+		if(![item.pathExtension isEqualToString:@"app"]) continue;
+		NSString* appPath = [TROLLMINUS_APPS_DIR stringByAppendingPathComponent:item];
+		NSString* markerContent = [NSString stringWithContentsOfFile:[appPath stringByAppendingString:TROLLMINUS_MARKER_EXT] encoding:NSUTF8StringEncoding error:nil];
+		if([markerContent isEqualToString:marker])
+		{
+			[appPaths addObject:appPath];
+		}
+	}
+	return appPaths.copy;
+}
+
+NSArray *trollStoreInstalledAppContainerPaths(void)
+{
+	return trollStoreInstalledAppContainerPathsInternal(TS_ACTIVE_MARKER);
+}
+
+NSArray *trollStoreInstalledAppBundlePaths(void)
+{
+	return trollStoreInstalledAppBundlePathsInternal(TS_ACTIVE_MARKER);
+}
+
+NSArray *trollStoreInactiveInstalledAppBundlePaths(void)
+{
+	return trollStoreInstalledAppBundlePathsInternal(TS_INACTIVE_MARKER);
+}
+
+NSString* trollStorePath()
+{
+	return TROLLMINUS_APPS_DIR;
+}
+
+NSString* trollStoreAppPath()
+{
+	return [TROLLMINUS_APPS_DIR stringByAppendingPathComponent:@"TrollStore.app"];
+}
+
+NSString* trollminusInstalledAppPathForAppId(NSString* appId)
+{
+	if(!appId) return nil;
+	for(NSString* appPath in trollStoreInstalledAppBundlePaths())
+	{
+		NSDictionary* info = [NSDictionary dictionaryWithContentsOfFile:[appPath stringByAppendingPathComponent:@"Info.plist"]];
+		if([info[@"CFBundleIdentifier"] isEqualToString:appId]) return appPath;
+	}
+	return nil;
+}
+
+#else
+
 NSArray* trollStoreInstalledAppContainerPathsInternal(NSString *marker)
 {
 	NSMutableArray* appContainerPaths = [NSMutableArray new];
@@ -418,6 +524,8 @@ NSString* trollStoreAppPath()
 {
 	return [trollStorePath() stringByAppendingPathComponent:@"TrollStore.app"];
 }
+
+#endif
 
 BOOL isRemovableSystemApp(NSString* appId)
 {

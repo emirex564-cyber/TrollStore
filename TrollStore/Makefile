@@ -15,4 +15,8 @@ TrollStore_LIBRARIES = archive
 TrollStore_CFLAGS = -fobjc-arc -I../Shared -I$(shell brew --prefix)/opt/libarchive/include
 TrollStore_CODESIGN_FLAGS = --entitlements entitlements.plist
 
+ifdef TROLLMINUS
+TrollStore_CFLAGS += -DTROLLMINUS
+endif
+
 include $(THEOS_MAKE_PATH)/application.mk

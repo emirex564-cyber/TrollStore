@@ -1,4 +1,4 @@
-TOPTARGETS := all clean update
+TOPTARGETS := all clean update make_trollminus
 
 $(TOPTARGETS): pre_build make_fastPathSign make_roothelper make_trollstore make_trollhelper_embedded make_trollhelper_package assemble_trollstore build_installer15 build_installer64e make_trollstore_lite
 
@@ -89,5 +89,18 @@ else
 make_trollstore_lite:
 	@$(MAKE) -C ./TrollStoreLite $(MAKECMDGOALS)
 endif
+
+# Trollminus build: patched TrollStore.app for /var/jb/Applications (jailbreak rootless layout)
+make_trollminus:
+	@$(MAKE) -C ./Exploits/fastPathSign all
+	@$(MAKE) -C ./RootHelper DEBUG=0 TROLLMINUS=1 all
+	@$(MAKE) -C ./TrollStore FINALPACKAGE=1 TROLLMINUS=1 all
+	@rm -f ./TrollStore/.theos/obj/TrollStore.app/trollstorehelper
+	@cp ./RootHelper/.theos/obj/trollstorehelper ./TrollStore/.theos/obj/TrollStore.app/trollstorehelper
+	@rm -f ./TrollStore/.theos/obj/TrollStore.app/trollminus-ldid
+	@if [ -f ./ldid ]; then cp ./ldid ./TrollStore/.theos/obj/TrollStore.app/ldid; chmod 0755 ./TrollStore/.theos/obj/TrollStore.app/ldid; fi
+	@mkdir -p ./_build
+	@export COPYFILE_DISABLE=1; tar -cf ./_build/TrollStore.tar -C ./TrollStore/.theos/obj TrollStore.app
+	@echo "Built ./_build/TrollStore.tar"
 
 .PHONY: $(TOPTARGETS) pre_build assemble_trollstore make_trollhelper_package make_trollhelper_embedded build_installer15 build_installer64e
