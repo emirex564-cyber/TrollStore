@@ -1,4 +1,4 @@
-TOPTARGETS := all clean update make_trollminus
+TOPTARGETS := all clean update
 
 $(TOPTARGETS): pre_build make_fastPathSign make_roothelper make_trollstore make_trollhelper_embedded make_trollhelper_package assemble_trollstore build_installer15 build_installer64e make_trollstore_lite
 
@@ -92,7 +92,7 @@ endif
 
 # Trollminus build: patched TrollStore.app for /var/jb/Applications (jailbreak rootless layout)
 make_trollminus:
-	@$(MAKE) -C ./Exploits/fastPathSign all
+	@$(MAKE) -C ./Exploits/fastPathSign fastPathSign
 	@$(MAKE) -C ./RootHelper DEBUG=0 TROLLMINUS=1 all
 	@$(MAKE) -C ./TrollStore FINALPACKAGE=1 TROLLMINUS=1 all
 	@rm -f ./TrollStore/.theos/obj/TrollStore.app/trollstorehelper
