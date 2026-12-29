@@ -151,7 +151,7 @@ int spawnRoot(NSString* path, NSArray* args, NSString** stdOut, NSString** stdEr
 	{
 		// iOS 27 rootless (Dopamine): persona-99 spawn can fail with EPERM.
 		// jbctl is setuid-root and steals launchd's ucred before execve(), so it is the reliable fallback.
-			NSString* jbctlPath = JBROOT_PATH(@"/basebin/jbctl");
+		NSString* jbctlPath = JBROOT_PATH(@"/basebin/jbctl");
 		if([[NSFileManager defaultManager] fileExistsAtPath:jbctlPath] && ![path isEqualToString:jbctlPath])
 		{
 			NSMutableArray* jbArgsM = [NSMutableArray arrayWithObjects:jbctlPath, @"internal", @"exec_root", path, nil];
